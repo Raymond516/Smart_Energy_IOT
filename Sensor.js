@@ -1,37 +1,46 @@
 const mqtt = require("mqtt");
 
-const BROKER_URL = "mqtt://broker.hivemq.com";
+const BROKER_URL = "mqtt://127.0.0.1:1884";
+const DATA_TOPIC = "smart-energy/binus/data";
+const CONTROL_TOPIC = "smart-energy/binus/control";
+const DEVICES = ["sensor-001", "sensor-002"];
 
-const TOPIC = "jaliko/smart-energy/energy/data";
+let isRunning = true;
 
-const client= mqtt.connect(BROKER_URL, {
-    connectTimeout: 10_000,
-    reconnectPeriod:2_000,
-});
+console.log(`🔄 Connecting sensor to ${BROKER_URL}...`);
+const client = mqtt.connect(BROKER_URL);
 
 client.on("connect", () => {
-    console.log ("sensor connected to MQTT broker:", BROKER_URL);
+  console.log(`📡 Sensor connected to MQTT broker: ${BROKER_URL}`);
+  client.subscribe(CONTROL_TOPIC);
 
-    setInterval(() => {
-        const payload = {
-            deviceId: "sensor-001",
-            watt: Math.floor(Math.random()*1000) + 1,//1.1000
-            timeStamp: new Date().toISOString(),
-        };
+  setInterval(() => {
+    if (!isRunning) return;
 
-        const message = JSON.stringify(payload);
+    const deviceId = DEVICES[Math.floor(Math.random() * DEVICES.length)];
+    const payload = {
+      deviceId,
+      watt: Math.floor(Math.random() * 400) + 150,
+      timestamp: new Date().toISOString(),
+    };
 
-        client.publish(TOPIC, message, {qos:0}, (err) => {
-            if(err) {
-                console.error("Publish error:", err.message);
-            } else {
-                console.log ("Publised:", message);
-            }
-        });
-    }, 5000);
+    client.publish(DATA_TOPIC, JSON.stringify(payload));
+    console.log("📤 Published:", payload);
+  }, 3000);
 });
 
+client.on("message", (topic, message) => {
+  if (topic === CONTROL_TOPIC) {
+    try {
+      const cmd = JSON.parse(message.toString());
+      isRunning = Boolean(cmd.active);
+      console.log(isRunning ? "▶️ Sensor STARTED from dashboard" : "⏸️ Sensor STOPPED from dashboard");
+    } catch (e) {
+      console.error("Invalid control command:", e.message);
+    }
+  }
+});
 
-client.on("reconnect", () => console.log("Reconnecting..."));
-client.on("error", (err)=> console.error("MQTT error:", err.message));
-client.on("close", () => console.log("Connection closed"));
+client.on("error", (err) => {
+  console.error("❌ MQTT Sensor error:", err.message);
+});

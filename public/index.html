@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Energy IoT Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 24px; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+    .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); margin-bottom: 20px; }
+    .grid .card { margin-bottom: 0; }
+    .stats { display: flex; gap: 40px; }
+    .stat-label { font-size: 0.85rem; color: #64748b; }
+    .stat-value { font-size: 1.75rem; font-weight: 700; margin-top: 4px; }
+    .muted { font-size: 0.85rem; color: #64748b; margin-top: 12px; word-break: break-all; }
+    .badge { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; font-family: monospace; }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+    .live-controls { display: flex; align-items: center; gap: 8px; }
+    .live-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #f1f5f9; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; display: inline-block; }
+    .dot.online { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+    .btn-toggle { padding: 5px 12px; border-radius: 8px; border: 1px solid transparent; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: 0.15s; }
+    .btn-toggle.off { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    .btn-toggle.off:hover { background: #fecaca; }
+    .btn-toggle.on { background: #dcfce7; color: #15803d; border-color: #86efac; }
+    .btn-toggle.on:hover { background: #bbf7d0; }
+    select { padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.85rem; background: #fff; cursor: pointer; }
+    .btn-copy { padding: 4px 10px; border-radius: 6px; border: 1px solid #cbd5e1; background: #f8fafc; cursor: pointer; font-size: 0.8rem; }
+    .btn-copy:hover { background: #e2e8f0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #e2e8f0; }
+    th { color: #475569; font-weight: 600; }
+    .mono { font-family: monospace; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>⚡ Smart Energy IoT Dashboard</h1>
+
+    <div class="grid">
+      <div class="card">
+        <div class="stats">
+          <div>
+            <div class="stat-label">Latest Block</div>
+            <div class="stat-value" id="latestBlock">-</div>
+          </div>
+          <div>
+            <div class="stat-label">Total Records (on-chain)</div>
+            <div class="stat-value" id="totalRecords">-</div>
+          </div>
+        </div>
+        <div class="muted">Contract: <span id="contractAddress">-</span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 style="margin:0;">Latest Sensor Data (MQTT)</h3>
+          <div class="live-controls">
+            <span class="live-badge">
+              <span class="dot" id="liveDot"></span>
+              <span id="liveText">Offline</span>
+            </span>
+            <button id="toggleSensorBtn" class="btn-toggle off" onclick="toggleSensor()">Turn Off</button>
+          </div>
+        </div>
+        <div>Device: <span class="badge" id="sensorDevice">Waiting...</span></div>
+        <div style="margin-top:8px;">Watt: <strong id="sensorWatt">-</strong></div>
+        <div style="margin-top:4px;">Timestamp: <span id="sensorTimestamp">-</span></div>
+        <div class="muted">Updated at: <span id="sensorUpdated">-</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 style="margin:0;">Realtime Watt Usage (Last 20 Readings)</h3>
+          <div class="stat-label">Live stream from MQTT sensor</div>
+        </div>
+      </div>
+      <canvas id="wattChart" height="85"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 style="margin:0; margin-bottom:4px;">Stored Records (Blockchain)</h3>
+          <div class="stat-label">Showing latest on-chain transactions</div>
+        </div>
+        <div>
+          <label for="deviceFilter" class="stat-label" style="margin-right:6px;">Filter Device:</label>
+          <select id="deviceFilter">
+            <option value="all">All Devices</option>
+            <option value="sensor-001">sensor-001</option>
+            <option value="sensor-002">sensor-002</option>
+          </select>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Device</th>
+            <th>Hash</th>
+            <th>Action</th>
+            <th>Timestamp</th>
+          </tr>
+        </thead>
+        <tbody id="recordsBody">
+          <tr><td colspan="5">Loading records...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

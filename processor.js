@@ -1,62 +1,47 @@
 const mqtt = require("mqtt");
 const crypto = require("crypto");
+const { getEnergyContract } = require("./src/contractClient");
 
-// Same broker and topic as sensor
-const BROKER_URL = "mqtt://broker.hivemq.com";
-const TOPIC = "jaliko/smart-energy/energy/data";
+const BROKER_URL = "mqtt://127.0.0.1:1884";
+const TOPIC = "smart-energy/binus/data";
 
-const client = mqtt.connect(BROKER_URL, {
-  connectTimeout: 10000,
-  reconnectPeriod: 2000,
-});
+const { contract } = getEnergyContract();
+const client = mqtt.connect(BROKER_URL);
+
+let txQueue = Promise.resolve();
+
+function enqueueTx(task) {
+  txQueue = txQueue.then(task).catch((err) => {
+    console.error("❌ Blockchain tx error:", err.message);
+  });
+  return txQueue;
+}
 
 client.on("connect", () => {
-  console.log("✅ Backend connected to MQTT broker:", BROKER_URL);
-
+  console.log(`✅ Processor connected to MQTT: ${BROKER_URL}`);
   client.subscribe(TOPIC, (err) => {
-    if (err) {
-      console.error("❌ Subscribe error:", err.message);
-    } else {
-      console.log("👂 Backend listening on topic:", TOPIC);
-    }
+    if (!err) console.log(`📥 Subscribed to topic: ${TOPIC}`);
   });
+});
+
+client.on("error", (err) => {
+  console.error("❌ MQTT Processor error:", err.message);
 });
 
 client.on("message", (topic, message) => {
   try {
     const raw = message.toString();
     const data = JSON.parse(raw);
+    const dataHash = crypto.createHash("sha256").update(raw).digest("hex");
 
-    // Generate SHA256 hash
-    const hash = crypto
-      .createHash("sha256")
-      .update(JSON.stringify(data))
-      .digest("hex");
+    console.log(`⚡ Received ${data.deviceId} (${data.watt}W) -> Hash: ${dataHash.slice(0, 12)}...`);
 
-    // Prepare payload for blockchain storage
-    const blockchainReadyPayload = {
-      deviceId: data.deviceId,
-      watt: data.watt,
-      dataHash: hash,
-      receivedAt: new Date().toISOString(),
-    };
-
-    console.log("\n📥 Data received:");
-    console.log(data);
-
-    console.log("🔐 SHA256 Hash:");
-    console.log(hash);
-
-    console.log("📦 Blockchain-ready payload:");
-    console.log(blockchainReadyPayload);
-
-  } catch (err) {
-    console.error("❌ Error processing message:", err.message);
-    console.error("Raw message:", message.toString());
+    enqueueTx(async () => {
+      const tx = await contract.storeData(data.deviceId, dataHash);
+      await tx.wait();
+      console.log("✅ Stored on-chain! Tx:", tx.hash);
+    });
+  } catch (error) {
+    console.error("❌ Failed to process message:", error.message);
   }
 });
-
-client.on("reconnect", () => console.log("🔄 Reconnecting to broker..."));
-client.on("error", (err) => console.error("❌ MQTT error:", err.message));
-client.on("close", () => console.log("🔌 Connection closed"));
-
